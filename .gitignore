@@ -6,6 +6,7 @@ infra/env/aws.env
 
 # Terraform source lives in infra/terraform; ignore only generated state/cache/secrets.
 .terraform/
+.terraform-*/
 *.tfstate
 *.tfstate.*
 *.tfplan
