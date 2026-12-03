@@ -1,0 +1,94 @@
+name: Backend deploy (SAM)
+
+# Deploys backend-lambda to AWS (account 755729228426, ap-southeast-1) when it changes on main,
+# then runs the DB migrations. Run it by hand from the Actions tab with "Run workflow".
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend-lambda/**'
+  workflow_dispatch:
+
+# One deploy at a time; a newer push waits instead of racing the running one
+concurrency:
+  group: backend-deploy
+  cancel-in-progress: false
+
+permissions:
+  id-token: write # OIDC: assume the AWS role without stored keys
+  contents: read
+
+env:
+  AWS_REGION: ap-southeast-1
+  AWS_ROLE_ARN: arn:aws:iam::755729228426:role/roomres-github-deploy
+  STACK_NAME: roomres-backend-dev
+  API_URL: https://tx8a057t1i.execute-api.ap-southeast-1.amazonaws.com/dev/api
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend-lambda
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend-lambda/package-lock.json
+
+      - run: npm ci
+
+      - name: Typecheck and unit tests
+        run: |
+          npm run typecheck
+          npm test -- --ci
+
+      - name: Build Lambda bundles
+        run: npm run build
+
+      - uses: aws-actions/setup-sam@v2
+        with:
+          use-installer: true
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # Keep the stack's current parameters (subnets, SG, bucket, Cognito...). DATABASE_URL is
+      # NoEcho, so it is read from a deployed Lambda instead of being stored in GitHub.
+      - name: Read current stack parameters
+        id: params
+        run: |
+          db_url=$(aws lambda get-function-configuration --function-name roomres-bookings-dev \
+            --query 'Environment.Variables.DATABASE_URL' --output text)
+          echo "::add-mask::$db_url"
+          aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
+            --query 'Stacks[0].Parameters[?ParameterKey!=`DatabaseUrl`].[ParameterKey,ParameterValue]' \
+            --output text | awk -F'\t' '{print $1"="$2}' > params.txt
+          echo "DatabaseUrl=$db_url" >> params.txt
+
+      - name: sam deploy
+        run: |
+          mapfile -t params < params.txt
+          rm params.txt
+          sam deploy --template-file template.yaml --stack-name "$STACK_NAME" --region "$AWS_REGION" \
+            --resolve-s3 --capabilities CAPABILITY_IAM \
+            --no-confirm-changeset --no-fail-on-empty-changeset \
+            --parameter-overrides "${params[@]}"
+
+      - name: Run DB migrations
+        run: |
+          aws lambda invoke --function-name roomres-migrate-dev \
+            --cli-binary-format raw-in-base64-out --payload '{}' out.json \
+            --query FunctionError --output text > error.txt
+          cat out.json; echo
+          if [ "$(cat error.txt)" != "None" ]; then echo "::error::migration failed"; exit 1; fi
+
+      # The DB is stopped 02:00-07:00 Bangkok (EventBridge Scheduler): deploys then fail at the
+      # migration step, so run them outside that window
+      - name: Health check
+        run: curl -fsS "$API_URL/health"; echo
