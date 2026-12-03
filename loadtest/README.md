@@ -40,9 +40,9 @@ LOADTEST_USERS=6709616541,6709000002,lecturer \
 รหัสผ่านขอในกลุ่มทีม แล้วใส่ใน `loadtest/users.prod.txt` บรรทัดละ `username:password` (ไฟล์นี้ gitignore แล้ว)
 
 ```bash
-AUTH_MODE=cognito COGNITO_CLIENT_ID=3pjogouj29d6krd1q1qc2dkd39 \
+AUTH_MODE=cognito COGNITO_CLIENT_ID=25l008tmddljjbdvf1v45k6gm1 \
 LOADTEST_USERS_FILE=loadtest/users.prod.txt \
-locust -f loadtest/locustfile.py --host https://momaff7xr6.execute-api.ap-southeast-1.amazonaws.com/dev
+locust -f loadtest/locustfile.py --host https://tx8a057t1i.execute-api.ap-southeast-1.amazonaws.com/dev
 ```
 
 `COGNITO_CLIENT_ID` คือ app client `roomres-loadtest` ที่เปิด `USER_PASSWORD_AUTH` ไว้ให้ load test โดยเฉพาะ (ไม่ใช่ client ของหน้าเว็บ)

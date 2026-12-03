@@ -9,10 +9,14 @@
 #   ./loadtest/cognito-users.sh client-delete                    # the load-test app client
 #
 # The real site's app client is never touched: update-user-pool-client resets every field you leave out.
+#
+# The pool is in AWS account 755729228426: run with that account's profile, e.g. AWS_PROFILE=friend.
+# The roomres-loadtest app client is now managed by Terraform (infra/terraform/cognito.tf), so
+# client-create / client-delete would drift from it; only the user commands are still needed.
 set -euo pipefail
 
 REGION=${COGNITO_REGION:-ap-southeast-1}
-POOL=${COGNITO_USER_POOL_ID:-ap-southeast-1_cKRx21D0U}
+POOL=${COGNITO_USER_POOL_ID:-ap-southeast-1_3nRG3ew1Y}
 CLIENT_NAME=roomres-loadtest
 
 # username|display name   (emails use example.com, a domain reserved for tests, so no real inbox exists)

@@ -33,7 +33,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import requests
-from locust import HttpUser, between, events, tag, task
+from locust import HttpUser, LoadTestShape, between, events, tag, task
 from locust.runners import WorkerRunner
 
 import banner
@@ -202,3 +202,18 @@ class RoomUser(HttpUser):
                 res.success()
             else:
                 res.failure(f"{res.status_code}: {res.text[:200]}")
+
+
+# --- Optional step load (like the class fallback file): LOADTEST_STEPS="10,30,50" -> 10, then 30, then 50 users ---
+# Each step lasts LOADTEST_STEP_SECONDS (default 120). Locust uses a LoadTestShape whenever one is defined,
+# so it only exists when LOADTEST_STEPS is set; otherwise the web UI's user count is used as before.
+if os.getenv("LOADTEST_STEPS"):
+    _STEP_USERS = [int(n) for n in os.environ["LOADTEST_STEPS"].split(",") if n.strip()]
+    _STEP_SECONDS = int(os.getenv("LOADTEST_STEP_SECONDS", "120"))
+
+    class StepLoad(LoadTestShape):
+        def tick(self):
+            step = int(self.get_run_time() // _STEP_SECONDS)
+            if step >= len(_STEP_USERS):
+                return None  # all steps done: stop
+            return (_STEP_USERS[step], 5)  # (users, spawn rate per second)
