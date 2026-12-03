@@ -78,9 +78,12 @@ export default function AdminStats() {
         <div style={{ opacity: loading ? 0.5 : 1 }}>
           <Tiles current={shown.current} before={shown.before} />
           <RoomBars stats={shown.current} />
+          <Attendance current={shown.current} before={shown.before} />
         </div>
       )}
-      <p style={styles.footnote}>นับเฉพาะการจองที่อนุมัติแล้ว · สัปดาห์เริ่มวันจันทร์ถึงวันอาทิตย์</p>
+      <p style={styles.footnote}>
+        นับเฉพาะการจองที่อนุมัติแล้ว · การเข้าใช้ห้องนับเฉพาะการจองที่ต้องเช็กอิน · สัปดาห์เริ่มวันจันทร์ถึงวันอาทิตย์
+      </p>
     </div>
   )
 }
@@ -103,13 +106,23 @@ function Tiles({ current, before }: { current: WeeklyStats; before: WeeklyStats 
 /** Percent change vs last week, or null when last week had nothing to compare */
 const change = (now: number, before: number) => (before === 0 ? null : Math.round(((now - before) / before) * 100))
 
-function Tile({ label, value, delta, sub }: { label: string; value: string; delta?: number | null; sub?: string }) {
+interface TileProps {
+  label: string
+  value: string
+  delta?: number | null
+  sub?: string
+  /** A rise is bad news (no-shows): show it red instead of green */
+  lowerIsBetter?: boolean
+}
+
+function Tile({ label, value, delta, sub, lowerIsBetter }: TileProps) {
+  const good = delta != null && (lowerIsBetter ? delta < 0 : delta > 0)
   return (
     <div style={styles.tile}>
       <span style={styles.tileLabel}>{label}</span>
       <span style={styles.tileValue}>{value}</span>
       {delta !== undefined && (
-        <span style={{ ...styles.tileSub, color: delta == null || delta === 0 ? '#6b6b6b' : delta > 0 ? '#15803D' : '#B91C1C' }}>
+        <span style={{ ...styles.tileSub, color: delta == null || delta === 0 ? '#6b6b6b' : good ? '#15803D' : '#B91C1C' }}>
           {delta == null ? 'ไม่มีข้อมูลสัปดาห์ก่อน' : `${delta > 0 ? '▲' : delta < 0 ? '▼' : '•'} ${Math.abs(delta)}% จากสัปดาห์ก่อน`}
         </span>
       )}
@@ -160,6 +173,91 @@ function RoomBars({ stats }: { stats: WeeklyStats }) {
           })}
         </ul>
       )}
+    </section>
+  )
+}
+
+const attendance = (s: WeeklyStats) => {
+  const checkedIn = s.rooms.reduce((n, r) => n + r.checked_in, 0)
+  const noShows = s.total_no_shows
+  const decided = checkedIn + noShows
+  return { checkedIn, noShows, decided, rate: decided ? Math.round((noShows / decided) * 100) : null }
+}
+
+/**
+ * Check-in vs no-show for bookings that required a check-in. The rate is out of bookings whose
+ * outcome is known (checked in or no-show), so approved bookings still ahead do not dilute it.
+ */
+function Attendance({ current, before }: { current: WeeklyStats; before: WeeklyStats }) {
+  const now = attendance(current)
+  const prev = attendance(before)
+  const rows = current.rooms
+    .filter((r) => r.checked_in + r.no_shows > 0)
+    .map((r) => ({ ...r, rate: Math.round((r.no_shows / (r.checked_in + r.no_shows)) * 100) }))
+    .sort((a, b) => b.no_shows - a.no_shows || b.rate - a.rate)
+
+  return (
+    <section style={{ marginTop: 28 }}>
+      <h2 style={styles.subhead}>การเข้าใช้ห้อง (เช็กอิน / ไม่มาใช้ห้อง)</h2>
+      <div className="admin-stat-tiles" style={styles.tiles}>
+        <Tile label="เช็กอินแล้ว" value={`${now.checkedIn} ครั้ง`} delta={change(now.checkedIn, prev.checkedIn)} />
+        <Tile
+          label="ไม่มาใช้ห้อง (No-show)"
+          value={`${now.noShows} ครั้ง`}
+          delta={change(now.noShows, prev.noShows)}
+          lowerIsBetter
+        />
+        <Tile
+          label="อัตราไม่มาใช้ห้อง"
+          value={now.rate == null ? '–' : `${now.rate}%`}
+          sub={
+            now.decided
+              ? `${now.noShows} จาก ${now.decided} การจองที่ต้องเช็กอิน${prev.rate == null ? '' : ` · สัปดาห์ก่อน ${prev.rate}%`}`
+              : 'ยังไม่มีการจองที่ต้องเช็กอิน'
+          }
+        />
+      </div>
+
+      <div style={styles.card}>
+        <h3 style={styles.tableHead}>แยกตามห้อง</h3>
+        {rows.length === 0 ? (
+          <p style={styles.empty}>สัปดาห์นี้ยังไม่มีการเช็กอินหรือการไม่มาใช้ห้อง</p>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={styles.table}>
+              <thead>
+                <tr>
+                  <th style={{ ...styles.th, textAlign: 'left' }}>ห้อง</th>
+                  <th style={styles.th}>อนุมัติ</th>
+                  <th style={styles.th}>เช็กอิน</th>
+                  <th style={styles.th}>ไม่มาใช้</th>
+                  <th style={styles.th}>อัตราไม่มาใช้</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.room_name}>
+                    <td style={{ ...styles.td, textAlign: 'left', fontWeight: 600 }}>{r.room_name}</td>
+                    <td style={styles.td}>{r.bookings}</td>
+                    <td style={styles.td}>{r.checked_in}</td>
+                    <td style={{ ...styles.td, color: r.no_shows ? '#9F1239' : undefined, fontWeight: r.no_shows ? 700 : 400 }}>
+                      {r.no_shows}
+                    </td>
+                    <td style={styles.td}>
+                      <span style={styles.rateCell}>
+                        <span style={styles.rateTrack}>
+                          <span style={{ ...styles.rateBar, width: `${r.rate}%` }} />
+                        </span>
+                        {r.rate}%
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </section>
   )
 }
@@ -239,4 +337,11 @@ const styles: Record<string, CSSProperties> = {
   },
   barValue: { fontSize: 14, color: '#4b4b4b', textAlign: 'right', whiteSpace: 'nowrap' },
   footnote: { margin: '14px 0 0', fontSize: 13, color: '#9a9a9a' },
+  tableHead: { margin: '0 0 10px', fontSize: 15, fontWeight: 700 },
+  table: { width: '100%', borderCollapse: 'collapse', fontSize: 14, minWidth: 460 },
+  th: { padding: '8px 10px', textAlign: 'right', fontSize: 13, fontWeight: 600, color: '#6b6b6b', borderBottom: '1px solid #ECECEC' },
+  td: { padding: '10px', textAlign: 'right', borderBottom: '1px solid #F3F3F3', whiteSpace: 'nowrap' },
+  rateCell: { display: 'inline-flex', alignItems: 'center', gap: 8 },
+  rateTrack: { width: 70, height: 8, borderRadius: 4, background: TRACK, overflow: 'hidden' },
+  rateBar: { display: 'block', height: '100%', background: '#E11D48' },
 }
