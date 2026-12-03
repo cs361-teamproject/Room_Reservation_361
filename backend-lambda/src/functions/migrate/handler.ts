@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { getDb } from '../../shared/db/client';
 import { runMigrations } from '../../shared/db/migrate';
 import { runClassReset, runClassSetup } from '../../shared/db/class-setup';
+import { removeDemoNoShows, runDemoNoShows } from '../../shared/db/demo-no-shows';
 import { runLoadtestCleanup, runLoadtestUsersSetup } from '../../shared/db/loadtest-users';
 import { runSeed } from '../../shared/db/seed';
 import { getEnv } from '../../shared/env';
@@ -14,6 +15,8 @@ const migrationsFolder = fileURLToPath(new URL('./migrations', import.meta.url))
  *   aws lambda invoke --function-name roomres-migrate-dev --payload '{}' out.json
  * Migrations then sample data:
  *   aws lambda invoke --function-name roomres-migrate-dev --payload '{"seed": true}' out.json
+ * Demo check-in / no-show history for the stats page ([DEMO] rows), and removing it again:
+ *   --payload '{"demoNoShows": true}'   /   --payload '{"demoNoShowsRemove": true}'
  */
 export const handler = async (event?: {
   seed?: boolean;
@@ -22,6 +25,8 @@ export const handler = async (event?: {
   loadtestUsers?: boolean;
   loadtestCleanup?: boolean;
   dryRun?: boolean;
+  demoNoShows?: boolean;
+  demoNoShowsRemove?: boolean;
 }) => {
   const result = await runMigrations(getEnv().DATABASE_URL, migrationsFolder);
   const seed = event?.seed === true ? await runSeed(getDb()) : undefined;
@@ -34,7 +39,19 @@ export const handler = async (event?: {
     : event?.loadtestCleanup
       ? await runLoadtestCleanup(getDb(), event.dryRun !== false)
       : undefined;
-  const summary = { ...result, seeded: seed !== undefined, ...seed, ...(classData && { classData }), ...(loadtest && { loadtest }) };
+  const demo = event?.demoNoShowsRemove
+    ? await removeDemoNoShows(getDb())
+    : event?.demoNoShows
+      ? await runDemoNoShows(getDb())
+      : undefined;
+  const summary = {
+    ...result,
+    seeded: seed !== undefined,
+    ...seed,
+    ...(classData && { classData }),
+    ...(loadtest && { loadtest }),
+    ...(demo && { demo }),
+  };
   console.log(JSON.stringify(summary));
   return summary;
 };

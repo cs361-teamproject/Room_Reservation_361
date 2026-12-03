@@ -27,3 +27,30 @@ variable "db_engine_version" {
   type        = string
   default     = "17.9"
 }
+
+variable "frontend_origins" {
+  description = "Browser origins of the frontend, allowed by the photos bucket CORS rule. Keep in sync with the SAM AllowedOrigins parameter."
+  type        = list(string)
+  default = [
+    "https://main.d1y960msxzwtz9.amplifyapp.com",
+    "http://localhost:5173",
+  ]
+}
+
+variable "rds_night_stop_enabled" {
+  description = "Run the nightly RDS stop/start schedules (02:00-07:00 Bangkok). Set false while someone needs the DB at night."
+  type        = bool
+  default     = true
+}
+
+variable "rds_stop_cron" {
+  description = "When to stop the DB, EventBridge cron in Asia/Bangkok."
+  type        = string
+  default     = "cron(0 2 * * ? *)"
+}
+
+variable "rds_start_cron" {
+  description = "When to start the DB, EventBridge cron in Asia/Bangkok. Start takes ~5-10 minutes."
+  type        = string
+  default     = "cron(0 7 * * ? *)"
+}
